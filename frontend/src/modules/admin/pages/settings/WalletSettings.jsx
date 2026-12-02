@@ -37,7 +37,7 @@ const AMOUNT_FIELDS = [
   {
     name: 'joining_bonus_car',
     label: 'Driver joining bonus: car',
-    help: 'Credited once to a car driver's wallet when admin first approves them. 0 means no bonus. Only paid while the joining bonus switch below is on.',
+    help: 'Credited once to the driver wallet when admin first approves a car driver. 0 means no bonus. Only paid while the joining bonus switch below is on.',
     placeholder: '150',
   },
   {
