@@ -89,6 +89,8 @@ const blocked = await mkDriver({ name: 'Blocked Driver', wallet: { balance: 1000
 const unapproved = await mkDriver({ name: 'Unapproved Driver', approve: false });
 const noPass = await mkDriver({ name: 'No Pass Driver' });
 for (const driver of [near, farther, otherZone, offline, busy, wrongVehicle, blocked, unapproved]) await withPass(driver._id);
+// The admin runs passes only in this test: without that setting no pass is asked of anyone (default 'off - commission only').
+await (await import('../src/modules/taxi/admin/services/adminService.js')).updateGeneralSettings('driver-subscription', { settings: { subscription_mode: 'subscription_only' } });
 
 const book = (extra = {}) => rides.createRideRecord({
   userId: rider._id, pickupCoords: PICKUP, dropCoords: DROP, pickupAddress: 'Palasia, Indore', dropAddress: 'Vijay Nagar, Indore', fare: 200,

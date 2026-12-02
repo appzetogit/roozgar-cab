@@ -17,6 +17,7 @@ import { getWalletSettings } from '../../services/appSettingsService.js';
 import {
   getActiveDriverSubscription,
   getDriverVehicleClasses,
+  isSubscriptionEnabled,
   resolveDriverSubscriptionSettings,
 } from './driverSubscriptionService.js';
 
@@ -180,7 +181,7 @@ const getWalletSnapshot = async (driver) => {
 };
 
 // Whether a paid pass is covering this driver right now, in which case the
-// wallet minimum is not asked of them. Always on: a pass is mandatory.
+// wallet minimum is not asked of them (when the admin keeps that waiver on).
 const isCoveredBySubscription = async (driverId, { session } = {}) => {
   const settings = await resolveDriverSubscriptionSettings();
   if (!settings.waiveWalletMinimum) return false;
@@ -244,9 +245,11 @@ export const ensureDriverWalletCanAcceptRide = async (driverOrId, { session } = 
     });
     // A pass waives the minimum, so buying today's pass is the way back to
     // work - not a top-up of the minimum.
-    throw new ApiError(403, wallet.rules.isWalletEnabled
-      ? "Buy today's pass to go online and get rides."
-      : 'Driver wallet is disabled by admin.');
+    throw new ApiError(403, !wallet.rules.isWalletEnabled
+      ? 'Driver wallet is disabled by admin.'
+      : isSubscriptionEnabled(subscriptionSettings)
+        ? "Buy today's pass to go online and get rides."
+        : 'Add money to your wallet to go online and get rides.');
   }
 
   if (Number(driver?.wallet?.cashLimit) !== wallet.cashLimit || driver?.wallet?.isBlocked) {
