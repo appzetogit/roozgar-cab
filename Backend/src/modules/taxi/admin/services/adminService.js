@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { ApiError } from '../../../../utils/ApiError.js';
+import { invalidateCachedValue } from '../../../../utils/cache.js';
 import { uploadDataUrl } from '../../../../utils/fileUpload.js';
 import { env } from '../../../../config/env.js';
 import { createDefaultAdminState } from '../data/defaultAdminState.js';
@@ -10440,7 +10441,22 @@ export const getGeneralSettings = async (category) => {
   };
 };
 
+// Settings are cached for 30 s by the services that read them: clear them on save so a change applies at once.
+const generalSettingsCacheKeys = {
+  wallet: ['cache:settings:wallet'],
+  tip: ['cache:settings:tip'],
+  'transport-ride': ['cache:settings:transport_ride'],
+  'bid-ride': ['cache:settings:bid_ride'],
+  'driver-subscription': ['cache:settings:driver_subscription'],
+};
+
 export const updateGeneralSettings = async (category, payload) => {
+  const result = await saveGeneralSettings(category, payload);
+  await Promise.all((generalSettingsCacheKeys[category] || []).map((key) => invalidateCachedValue(key).catch(() => null)));
+  return result;
+};
+
+const saveGeneralSettings = async (category, payload) => {
   const bizSettings = await ensureBusinessSettings();
   const appSettings = await ensureAppSettings();
 
