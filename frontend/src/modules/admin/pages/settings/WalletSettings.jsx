@@ -34,9 +34,32 @@ const AMOUNT_FIELDS = [
     help: 'Kept here for owner wallet rules.',
     placeholder: '-500',
   },
+  {
+    name: 'joining_bonus_car',
+    label: 'Driver joining bonus: car',
+    help: 'Credited once to a car driver's wallet when admin first approves them. 0 means no bonus. Only paid while the joining bonus switch below is on.',
+    placeholder: '150',
+  },
+  {
+    name: 'joining_bonus_auto',
+    label: 'Driver joining bonus: auto',
+    help: 'Same, for auto drivers.',
+    placeholder: '100',
+  },
+  {
+    name: 'joining_bonus_bike',
+    label: 'Driver joining bonus: bike',
+    help: 'Same, for bike drivers. A driver with several vehicle types gets the highest one.',
+    placeholder: '100',
+  },
 ];
 
 const SWITCH_FIELDS = [
+  {
+    name: 'enable_joining_bonus',
+    label: 'Driver joining bonus on approval',
+    help: 'On: a driver approved for the first time gets the bonus above in the wallet. Off: no bonus. Drivers already paid are not affected.',
+  },
   {
     name: 'show_wallet_feature_for_driver',
     label: 'Driver wallet enabled',

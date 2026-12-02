@@ -14,6 +14,10 @@ export const createDefaultAppSettings = () => ({
     enable_joining_bonus: '1',
     joining_bonus_for_user: '50',
     joining_bonus_for_driver: '50',
+    // Driver joining bonus on first approval, by vehicle class (read by walletService; enable_joining_bonus is the on/off switch).
+    joining_bonus_bike: '100',
+    joining_bonus_auto: '100',
+    joining_bonus_car: '150',
     show_wallet_feature_on_mobile_app: '1',
     show_wallet_feature_for_driver: '1',
     show_wallet_feature_for_owner: '1',
