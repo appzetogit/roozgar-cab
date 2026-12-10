@@ -50,7 +50,7 @@ export const sweepExpiredDriverSubscriptions = async () => {
       await sendPushNotificationToEntities({
         driverIds: [String(row.driverId)],
         title: 'Your subscription has ended',
-        body: 'Activate your Daily Subscription to keep receiving ride requests.',
+        body: 'Buy a pass to keep receiving ride requests.',
         data: { type: 'subscription_expired' },
       });
     } catch (error) {

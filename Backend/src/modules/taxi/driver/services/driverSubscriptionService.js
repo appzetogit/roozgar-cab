@@ -47,6 +47,17 @@ export const resolveDriverSubscriptionSettings = async () => {
 
 export const isSubscriptionEnabled = (settings) => settings.mode === 'subscription_only' || settings.mode === 'both';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How many cycles a plan covers: 1 daily, 7 weekly, 30 monthly, anything else the admin typed. */
+export const planDays = (plan) => Math.max(1, Math.floor(Number(plan?.duration) || 1));
+
+export const planPeriod = (days) => ({ 1: 'daily', 7: 'weekly', 30: 'monthly' })[days] || 'custom';
+
+// The pass window starts at the current cycle start and runs `days` cycles, so a weekly pass bought at noon
+// still ends at the cycle hour 7 days later (the same fixed clock window as a daily pass).
+const planExpiry = (startsAt, days) => new Date(startsAt.getTime() + days * DAY_MS);
+
 /**
  * The pass window covering `now`: from the most recent cycle start to the next.
  *
@@ -158,14 +169,20 @@ export const listPlansForDriver = async (driver) => {
     return classes.some((value) => covers.includes(value));
   });
 
-  // 'highest' means the dearest plan covering any of their vehicles - a driver
-  // with both an auto and a cab pays the cab price and may drive both.
+  let offered = matching;
+  // 'highest' means the dearest plan covering any of their vehicles - a driver with both an auto and a cab pays
+  // the cab price and may drive both. It is decided per length, so a daily, a weekly and a monthly plan all stay on
+  // offer (picking the dearest overall would leave only the monthly one).
   if (settings.multiVehicleRule === 'highest' && matching.length > 1) {
-    const dearest = matching.reduce((best, plan) => (Number(plan.amount) > Number(best.amount) ? plan : best));
-    return { settings, classes, plans: [dearest] };
+    const dearestByLength = new Map();
+    for (const plan of matching) {
+      const best = dearestByLength.get(planDays(plan));
+      if (!best || Number(plan.amount) > Number(best.amount)) dearestByLength.set(planDays(plan), plan);
+    }
+    offered = [...dearestByLength.values()];
   }
 
-  return { settings, classes, plans: matching.sort((a, b) => Number(a.amount) - Number(b.amount)) };
+  return { settings, classes, plans: offered.sort((a, b) => planDays(a) - planDays(b) || Number(a.amount) - Number(b.amount)) };
 };
 
 export const getDriverSubscriptionStatus = async (driverId) => {
@@ -202,9 +219,13 @@ export const getDriverSubscriptionStatus = async (driverId) => {
       : null,
     plans: plans.map((plan) => ({
       id: String(plan._id),
-      name: plan.name || 'Daily Subscription',
+      name: plan.name || 'Subscription',
       description: plan.description || '',
       amount: Number(plan.amount || 0),
+      durationDays: planDays(plan),
+      period: planPeriod(planDays(plan)),
+      // When this plan would end if bought now, so the app can say "valid until" before the driver pays.
+      validUntil: planExpiry(window.startsAt, planDays(plan)),
       vehicleClasses: (plan.vehicle_classes || []).map((value) => String(value).toLowerCase()),
       howItWorks: plan.how_it_works || '',
     })),
@@ -253,13 +274,12 @@ export const purchaseDriverSubscription = async ({ driverId, planId, paymentMeth
   const amount = Number(plan.amount || 0);
   const { startsAt } = getCycleWindow(settings);
   // A weekly/monthly plan covers `duration` cycles, not just today's.
-  const days = Math.max(1, Math.floor(Number(plan.duration) || 1));
-  const expiresAt = new Date(startsAt.getTime() + days * 24 * 60 * 60 * 1000);
+  const expiresAt = planExpiry(startsAt, planDays(plan));
 
   const record = {
     driverId: driver._id,
     planId: plan._id,
-    planName: plan.name || 'Daily Subscription',
+    planName: plan.name || 'Subscription',
     amount,
     vehicleClasses: (plan.vehicle_classes || []).map((value) => String(value).toLowerCase()),
     startsAt,
@@ -297,7 +317,7 @@ export const purchaseDriverSubscription = async ({ driverId, planId, paymentMeth
         driverId: driver._id,
         amount: -amount,
         type: 'subscription_purchase',
-        description: `Daily Subscription purchased - ${plan.name || 'Daily Pass'}`,
+        description: `Subscription purchased - ${plan.name || 'Pass'}`,
         metadata: { subscriptionId: row._id, planId: plan._id, planName: plan.name },
         session,
       });
@@ -339,9 +359,8 @@ export const purchaseDriverSubscriptionFromJoiningBonus = async ({ driverId, bon
   if (await getActiveDriverSubscription(driverId)) return null;
 
   const { plans } = await listPlansForDriver(driver.toObject());
-  // Plans sort cheapest-first; with no vehicle picked yet to disambiguate,
-  // the cheapest plan the bonus can afford covers the most days.
-  const plan = plans[0];
+  // The bonus buys whole days, so only a daily plan fits; plans sort by length then price, so this is the cheapest one.
+  const plan = plans.find((item) => planDays(item) === 1);
   if (!plan) return null;
 
   const amountPerDay = Number(plan.amount || 0);

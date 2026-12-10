@@ -248,7 +248,7 @@ export const ensureDriverWalletCanAcceptRide = async (driverOrId, { session } = 
     throw new ApiError(403, !wallet.rules.isWalletEnabled
       ? 'Driver wallet is disabled by admin.'
       : isSubscriptionEnabled(subscriptionSettings)
-        ? "Buy today's pass to go online and get rides."
+        ? "Buy a pass to go online and get rides."
         : 'Add money to your wallet to go online and get rides.');
   }
 

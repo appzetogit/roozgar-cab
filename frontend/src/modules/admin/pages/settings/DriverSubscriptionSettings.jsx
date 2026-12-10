@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import api from '../../../../shared/api/axiosInstance';
 
 /**
- * The daily pass a driver buys instead of paying commission per trip.
+ * The pass (daily, weekly or monthly) a driver buys instead of paying commission per trip.
  *
  * Everything here is a choice rather than something fixed in the code: whether
  * a pass is required at all, whether it waives commission and the wallet
@@ -67,6 +67,15 @@ const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 const when = (value) => (value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
 
 const VEHICLE_CLASSES = ['bike', 'auto', 'car'];
+// Plan lengths the admin picks from; 'custom' lets them type any number of days.
+const PLAN_LENGTHS = [
+  { key: 'daily', label: 'Daily', days: 1 },
+  { key: 'weekly', label: 'Weekly', days: 7 },
+  { key: 'monthly', label: 'Monthly', days: 30 },
+  { key: 'custom', label: 'Custom', days: null },
+];
+const planDays = (plan) => Math.max(1, Math.floor(Number(plan?.duration) || 1));
+const lengthLabel = (days) => PLAN_LENGTHS.find((item) => item.days === days)?.label || `${days} days`;
 
 const DriverSubscriptionSettings = () => {
   const [loading, setLoading] = useState(true);
@@ -74,7 +83,7 @@ const DriverSubscriptionSettings = () => {
   const [settings, setSettings] = useState({});
   const [plans, setPlans] = useState([]);
   const [payments, setPayments] = useState({ results: [], total: 0, collected: 0 });
-  const [newPlan, setNewPlan] = useState({ name: '', amount: '', vehicle_classes: [] });
+  const [newPlan, setNewPlan] = useState({ name: '', amount: '', length: 'daily', customDays: '', vehicle_classes: [] });
 
   const load = useCallback(async () => {
     try {
@@ -121,14 +130,20 @@ const DriverSubscriptionSettings = () => {
       return;
     }
 
+    const days = PLAN_LENGTHS.find((item) => item.key === newPlan.length)?.days ?? Math.floor(Number(newPlan.customDays));
+    if (!Number.isFinite(days) || days < 1 || days > 366) {
+      toast.error('Enter the plan length as a number of days (1 to 366)');
+      return;
+    }
+
     try {
       await api.post('/admin/driver-subscriptions/plans/create', {
         name: newPlan.name.trim(),
         amount: Number(newPlan.amount),
-        duration: 1,
+        duration: days,
         vehicle_classes: newPlan.vehicle_classes,
       });
-      setNewPlan({ name: '', amount: '', vehicle_classes: [] });
+      setNewPlan({ name: '', amount: '', length: 'daily', customDays: '', vehicle_classes: [] });
       toast.success('Plan added');
       load();
     } catch (error) {
@@ -177,7 +192,7 @@ const DriverSubscriptionSettings = () => {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-bold text-gray-900">Driver Subscription</h2>
-          <p className="text-xs text-gray-500 mt-0.5">A daily pass drivers buy instead of paying commission per trip.</p>
+          <p className="text-xs text-gray-500 mt-0.5">A daily, weekly or monthly pass drivers buy instead of paying commission per trip.</p>
         </div>
         <button
           type="button"
@@ -262,7 +277,7 @@ const DriverSubscriptionSettings = () => {
             <div>
               <p className="text-sm font-medium text-gray-800">Day starts at</p>
               <p className="text-xs text-gray-500 mt-0.5 mb-2">
-                A pass runs to this hour the next day, whatever time it was bought.
+                A pass ends at this hour on its last day (the next day for a daily pass), whatever time it was bought.
               </p>
               <div className="flex items-center gap-2">
                 <input
@@ -287,16 +302,16 @@ const DriverSubscriptionSettings = () => {
       </div>
 
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-        <SectionHeader title="Plans" hint="What a driver is charged, by the kind of vehicle they drive." />
+        <SectionHeader title="Plans" hint="Daily, weekly or monthly passes, priced by the kind of vehicle the driver drives. The driver app shows every length that covers their vehicle." />
         <div className="p-6 space-y-4">
           {plans.length === 0 && <p className="text-sm text-gray-500">No plans yet. Add one below.</p>}
 
-          {plans.map((plan) => (
+          {[...plans].sort((a, b) => planDays(a) - planDays(b) || Number(a.amount) - Number(b.amount)).map((plan) => (
             <div key={plan._id} className="flex items-center justify-between gap-4 border border-gray-100 rounded-lg px-4 py-3">
               <div>
                 <p className="text-sm font-bold text-gray-900">{plan.name}</p>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {money(plan.amount)} per day ·{' '}
+                  {money(plan.amount)} for {planDays(plan) === 1 ? '1 day' : `${planDays(plan)} days`} ({lengthLabel(planDays(plan))}) ·{' '}
                   {(plan.vehicle_classes || []).length ? plan.vehicle_classes.join(', ') : 'all vehicle types'}
                 </p>
               </div>
@@ -317,12 +332,42 @@ const DriverSubscriptionSettings = () => {
               <input
                 value={newPlan.name}
                 onChange={(event) => setNewPlan({ ...newPlan, name: event.target.value })}
-                placeholder="Daily Subscription"
+                placeholder="Car Weekly Pass"
                 className="bg-white border border-gray-200 rounded-lg py-2 px-3 text-sm outline-none focus:border-yellow-400"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-600 block mb-1">Price per day</label>
+              <label className="text-xs font-semibold text-gray-600 block mb-1">Length</label>
+              <div className="flex gap-2">
+                {PLAN_LENGTHS.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setNewPlan({ ...newPlan, length: item.key })}
+                    className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                      newPlan.length === item.key
+                        ? 'bg-yellow-400 border-yellow-400 text-black'
+                        : 'bg-white border-gray-200 text-gray-600'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                {newPlan.length === 'custom' && (
+                  <input
+                    type="number"
+                    min="1"
+                    max="366"
+                    value={newPlan.customDays}
+                    onChange={(event) => setNewPlan({ ...newPlan, customDays: event.target.value })}
+                    placeholder="days"
+                    className="w-20 bg-white border border-gray-200 rounded-lg py-2 px-3 text-sm outline-none focus:border-yellow-400"
+                  />
+                )}
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-gray-600 block mb-1">Price for the whole plan</label>
               <input
                 type="number"
                 value={newPlan.amount}
