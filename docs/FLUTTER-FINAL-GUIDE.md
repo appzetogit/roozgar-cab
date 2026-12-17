@@ -26,6 +26,7 @@ Detail documents (same folder): `share-ride-flutter.md`, `owner-billing-flutter.
 | 11 | Login | Both | Nothing (OTP is server side); two demo numbers use 1234 |
 | 12 | Outstation multi-day | Rider + driver | Days stepper on a round trip, send `days`/`returnDate`, show the extra-day bill; driver offer shows `tripDays` (see `outstation-multi-day-flutter.md`) |
 | 13 | Admin assigns a driver | Driver app | Handle the push `ride_assigned_by_admin` / socket `rideAssignedByAdmin`: open the active trip (see `admin-assign-driver-and-booking-alert.md`) |
+| 14 | Weekly and monthly passes | Driver app | Plans now carry `durationDays`, `period`, `validUntil`: group by Daily / Weekly / Monthly, show the end time, buy with the tapped `planId` (see `driver-pass-plans-flutter.md`) |
 
 ---
 

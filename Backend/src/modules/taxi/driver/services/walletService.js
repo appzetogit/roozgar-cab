@@ -17,6 +17,7 @@ import { getWalletSettings } from '../../services/appSettingsService.js';
 import {
   getActiveDriverSubscription,
   getDriverVehicleClasses,
+  isSubscriptionEnabled,
   resolveDriverSubscriptionSettings,
 } from './driverSubscriptionService.js';
 
@@ -180,7 +181,7 @@ const getWalletSnapshot = async (driver) => {
 };
 
 // Whether a paid pass is covering this driver right now, in which case the
-// wallet minimum is not asked of them. Always on: a pass is mandatory.
+// wallet minimum is not asked of them (when the admin keeps that waiver on).
 const isCoveredBySubscription = async (driverId, { session } = {}) => {
   const settings = await resolveDriverSubscriptionSettings();
   if (!settings.waiveWalletMinimum) return false;
@@ -244,9 +245,11 @@ export const ensureDriverWalletCanAcceptRide = async (driverOrId, { session } = 
     });
     // A pass waives the minimum, so buying today's pass is the way back to
     // work - not a top-up of the minimum.
-    throw new ApiError(403, wallet.rules.isWalletEnabled
-      ? "Buy today's pass to go online and get rides."
-      : 'Driver wallet is disabled by admin.');
+    throw new ApiError(403, !wallet.rules.isWalletEnabled
+      ? 'Driver wallet is disabled by admin.'
+      : isSubscriptionEnabled(subscriptionSettings)
+        ? "Buy a pass to go online and get rides."
+        : 'Add money to your wallet to go online and get rides.');
   }
 
   if (Number(driver?.wallet?.cashLimit) !== wallet.cashLimit || driver?.wallet?.isBlocked) {
@@ -335,16 +338,19 @@ export const applyDriverWalletAdjustment = async ({
  *
  * Returns null when there was nothing to do, so callers can stay quiet.
  */
-// Fixed on purpose, not an admin setting. A driver on several classes gets the
-// richest of them; anything unrecognised falls back to DRIVER_JOINING_BONUS.
-const JOINING_BONUS_BY_CLASS = { bike: 100, auto: 100, car: 150 };
-
+// Admin sets it in Wallet settings: enable_joining_bonus (on/off) and joining_bonus_bike/auto/car.
+// A driver on several classes gets the richest of them; anything unrecognised falls back to DRIVER_JOINING_BONUS.
 const resolveJoiningBonus = async (driverId) => {
+  const walletSettings = await getWalletSettings();
+  if (!isEnabledSetting(walletSettings.enable_joining_bonus, true)) {
+    return { amount: 0, classes: [] };
+  }
   const driver = await Driver.findById(driverId).lean();
   const classes = driver ? await getDriverVehicleClasses(driver) : [];
   const amounts = classes
-    .map((vehicleClass) => JOINING_BONUS_BY_CLASS[vehicleClass])
-    .filter((value) => Number.isFinite(value));
+    .map((vehicleClass) => walletSettings[`joining_bonus_${vehicleClass}`])
+    .filter((value) => value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0)
+    .map(Number);
 
   if (amounts.length > 0) {
     return { amount: Math.max(...amounts), classes };

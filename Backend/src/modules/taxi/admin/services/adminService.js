@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { ApiError } from '../../../../utils/ApiError.js';
+import { invalidateCachedValue } from '../../../../utils/cache.js';
 import { uploadDataUrl } from '../../../../utils/fileUpload.js';
 import { env } from '../../../../config/env.js';
 import { createDefaultAdminState } from '../data/defaultAdminState.js';
@@ -4745,6 +4746,15 @@ const normalizeVehicleClasses = (value) => {
   return [...new Set(list.map((item) => String(item).trim().toLowerCase()).filter(Boolean))];
 };
 
+// A plan covers a whole number of days: 1 daily, 7 weekly, 30 monthly, or any length up to a year.
+const parsePlanDuration = (value) => {
+  const days = Math.floor(Number(value));
+  if (!Number.isFinite(days) || days < 1 || days > 366) {
+    throw new ApiError(400, 'Plan length must be a whole number of days from 1 to 366');
+  }
+  return days;
+};
+
 export const createSubscriptionPlan = async (payload) => {
   if (!String(payload?.name || '').trim()) {
     throw new ApiError(400, 'Subscription name is required');
@@ -4754,9 +4764,7 @@ export const createSubscriptionPlan = async (payload) => {
     ...payload,
     audience: 'driver',
     amount: Number(payload.amount || 0),
-    // A daily pass is one day. Anything else the admin types is respected,
-    // so a weekly pass remains possible without another code change.
-    duration: Number(payload.duration || 1),
+    duration: parsePlanDuration(payload.duration ?? 1),
     vehicle_classes: normalizeVehicleClasses(payload.vehicle_classes),
     benefit_type: 'standard',
     ride_limit: 0,
@@ -4768,7 +4776,7 @@ export const createSubscriptionPlan = async (payload) => {
 export const updateSubscriptionPlan = async (id, payload = {}) => {
   const update = { ...payload };
   if (payload.amount !== undefined) update.amount = Number(payload.amount || 0);
-  if (payload.duration !== undefined) update.duration = Number(payload.duration || 1);
+  if (payload.duration !== undefined) update.duration = parsePlanDuration(payload.duration);
   if (payload.vehicle_classes !== undefined) update.vehicle_classes = normalizeVehicleClasses(payload.vehicle_classes);
 
   const plan = await SubscriptionPlan.findOneAndUpdate(
@@ -10440,7 +10448,22 @@ export const getGeneralSettings = async (category) => {
   };
 };
 
+// Settings are cached for 30 s by the services that read them: clear them on save so a change applies at once.
+const generalSettingsCacheKeys = {
+  wallet: ['cache:settings:wallet'],
+  tip: ['cache:settings:tip'],
+  'transport-ride': ['cache:settings:transport_ride'],
+  'bid-ride': ['cache:settings:bid_ride'],
+  'driver-subscription': ['cache:settings:driver_subscription'],
+};
+
 export const updateGeneralSettings = async (category, payload) => {
+  const result = await saveGeneralSettings(category, payload);
+  await Promise.all((generalSettingsCacheKeys[category] || []).map((key) => invalidateCachedValue(key).catch(() => null)));
+  return result;
+};
+
+const saveGeneralSettings = async (category, payload) => {
   const bizSettings = await ensureBusinessSettings();
   const appSettings = await ensureAppSettings();
 
