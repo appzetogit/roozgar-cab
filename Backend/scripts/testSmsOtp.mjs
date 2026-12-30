@@ -11,6 +11,8 @@ Object.assign(process.env, {
   DEMO_LOGIN_PHONES: '1111111111:1234,2222222222:1234',
 });
 delete process.env.SMS_INDIA_HUB_DLT_TEMPLATE_TEXT;
+// Run again with SMS_INDIA_HUB_API_URL=https://relay.test/vendorsms/pushsms.aspx to check the relay override.
+const endpoint = (process.env.SMS_INDIA_HUB_API_URL ??= '') || 'http://cloud.smsindiahub.in/vendorsms/pushsms.aspx';
 
 const sent = [];
 let reply = '{"ErrorCode":"000","ErrorMessage":"Done","JobId":"77"}';
@@ -32,7 +34,7 @@ assert.equal(form.get('sid'), 'BGADEC');
 assert.equal(form.get('TemplateId'), '1007282516644508833');
 assert.equal(form.get('msisdn'), '919876543210');
 assert.equal(form.get('APIKey'), 'key-123');
-assert.ok(sent[0].url.startsWith('http://cloud.smsindiahub.in/vendorsms/pushsms.aspx'));
+assert.equal(sent[0].url, endpoint);
 
 process.env.SMS_INDIA_HUB_DLT_TEMPLATE_TEXT = 'Hello ##var## your code ##var##';
 await sendOtpSms({ phone: '9876543210', otp: '1111' });

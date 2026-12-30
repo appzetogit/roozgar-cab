@@ -103,6 +103,7 @@ export const env = {
         ? Number(process.env.OTP_EXPIRY_MINUTES)
         : 10,
     indiaHub: {
+      apiUrl: readEnv('SMS_INDIA_HUB_API_URL'),
       username: readEnv('SMS_INDIA_HUB_USERNAME'),
       password: readEnv('SMS_INDIA_HUB_PASSWORD'),
       apiKey: readEnv('SMS_INDIA_HUB_API_KEY'),
