@@ -28,7 +28,7 @@ import {
   announceNewBooking,
 } from '../services/dispatchService.js';
 import { findZoneByPickup } from '../services/matchingService.js';
-import { acceptRideAssignment, createRideRecord, getRideRoom, submitRideBid } from '../services/rideService.js';
+import { acceptRideAssignment, createRideRecord, getRideRoom, isRideScheduledForFuture, submitRideBid } from '../services/rideService.js';
 import { SOCKET_EVENTS } from './events.js';
 import { registerRideSocketHandlers } from './handlers/rideSocketHandler.js';
 import { authorizeRideRoomAccess } from './middleware/rideRoomAuth.js';
@@ -469,7 +469,10 @@ export const configureTaxiSocketServer = async (httpServer) => {
 
         // First successful transaction wins; later accepts are rejected by the service layer.
         const ride = await acceptRideAssignment({ rideId, driverId: identity.sub });
-        joinRideRoom(socket, ride._id);
+        const futureScheduled = isRideScheduledForFuture(ride);
+        if (!futureScheduled) {
+          joinRideRoom(socket, ride._id);
+        }
         await notifyRideAccepted(ride);
 
         const acceptedPayload = {
@@ -478,14 +481,19 @@ export const configureTaxiSocketServer = async (httpServer) => {
           status: ride.status,
           liveStatus: ride.liveStatus,
           acceptedAt: ride.acceptedAt,
+          scheduledAt: ride.scheduledAt || null,
+          scheduledActivatedAt: ride.scheduledActivatedAt || null,
+          isFutureScheduled: futureScheduled,
         };
 
         socket.emit('rideAccepted', acceptedPayload);
-        socket.emit(SOCKET_EVENTS.RIDE_STATE, acceptedPayload);
-        socket.emit(SOCKET_EVENTS.RIDE_JOINED, {
-          rideId: String(ride._id),
-          room: getRideRoom(ride._id),
-        });
+        if (!futureScheduled) {
+          socket.emit(SOCKET_EVENTS.RIDE_STATE, acceptedPayload);
+          socket.emit(SOCKET_EVENTS.RIDE_JOINED, {
+            rideId: String(ride._id),
+            room: getRideRoom(ride._id),
+          });
+        }
       }),
     );
 

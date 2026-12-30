@@ -285,6 +285,22 @@ const userSchema = new mongoose.Schema(
         trim: true,
       },
     },
+    rating: {
+      type: Number,
+      default: 5,
+      min: 1,
+      max: 5,
+    },
+    ratingCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    totalRatingScore: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     currentRideId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'TaxiRide',

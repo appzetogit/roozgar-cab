@@ -13,7 +13,9 @@ import {
 } from "../controllers/driverSubscriptionController.js";
 import { asyncHandler } from "../../../../utils/asyncHandler.js";
 import { authenticate } from "../../middlewares/authMiddleware.js";
-import { getPendingRideOffers, submitRideOfferBid } from "../controllers/rideOfferController.js";
+import { acceptRideOffer,
+  getPendingRideOffers,
+  rejectRideOffer, submitRideOfferBid } from "../controllers/rideOfferController.js";
 import {
   loginRateLimit,
   otpSendRateLimit,
@@ -21,7 +23,8 @@ import {
   paymentOrderRateLimit,
 } from "../../middlewares/rateLimitMiddleware.js";
 import { getMyRentalPreference, updateMyRentalPreference } from "../controllers/rentalPreferenceController.js";
-import { getOwnerWalletHistory, getOwnerBillingStatus, buyOwnerSubscription, setOwnerBillingModeHandler, getOwnerBillingHistory, createOwnerSubscriptionRazorpayOrder, verifyOwnerSubscriptionRazorpay, createDriverSubscriptionRazorpayOrder, verifyDriverSubscriptionRazorpay, addDriverEmergencyContact, completeOnboarding, createDriverPaymentQr, getDriverPaymentUpi, saveDriverPaymentUpi, handleDriverRazorpayWalletTopupCallback, createDriverWithdrawalRequest, createOwnerFleetDriver, updateOwnerFleetDriver, deleteOwnerFleetDriver, updateOwnerFleetVehicle, deleteCurrentDriverAccount, deleteDriverEmergencyContact, claimDriverIncentiveReward, goOffline, goOnline, getCurrentDriver, getDriverPaymentQrStatus, getDriverApprovalStatus, getDriverDocumentTemplates, getDriverVehicleFieldTemplates, getDriverEmergencyContacts, getDriverIncentives, getDriverNotifications, cancelDriverScheduledRide, getDriverScheduledRides, saveDriverFcmToken, getOwnerFleetDrivers, getOwnerFleetDashboard, getOwnerFleetZones, getMyWallet, getOnboardingSession, getOnboardingSignupOptions, getServiceLocations, loginDriver, startDriverLoginOtpRequest, saveOnboardingDocuments, saveOnboardingRoleDetails, saveOnboardingRole, saveOnboardingPersonal, saveOnboardingReferral, saveOnboardingVehicle, verifyOnboardingLicenseDocument, verifyOnboardingVehicleRc, requestDriverAccountDeletion, startOnboarding, createDriverWalletTopupOrder, createDriverPhonePeWalletTopupOrder, verifyDriverWalletTopup, verifyDriverPhonePeWalletTopup, verifyCurrentDriverBankDetails, verifyCurrentDriverBankDocument, verifyCurrentDriverUpiDetails, verifyCurrentDriverLicenseDocument, verifyCurrentDriverGstinDocument, verifyCurrentDriverPanDocument, verifyCurrentDriverRcDocument, updateCurrentDriver, updateDriverVehicle, verifyOnboardingOtp, verifyDriverLoginOtpRequest, addOwnerVehicle, getOwnerFleetVehicles, deleteOwnerFleetVehicle, updateCurrentDriverDocument, getPoolingDriverBookings, getOwnerPoolingVehicles, createOwnerPoolingVehicle, updateOwnerPoolingVehicle, deleteOwnerPoolingVehicle, startPoolingOnboardingRequest, verifyPoolingOnboardingOtpRequest, getPoolingOnboardingSessionRequest, savePoolingOnboardingDetailsRequest, completePoolingOnboardingRequest, uploadPoolingOnboardingImageRequest } from "../controllers/driverController.js";
+import { getOwnerWalletHistory, getOwnerBillingStatus, buyOwnerSubscription, setOwnerBillingModeHandler, getOwnerBillingHistory, createOwnerSubscriptionRazorpayOrder, verifyOwnerSubscriptionRazorpay, createDriverSubscriptionRazorpayOrder, verifyDriverSubscriptionRazorpay, addDriverEmergencyContact, completeOnboarding, createDriverPaymentQr, getDriverPaymentUpi, saveDriverPaymentUpi, handleDriverRazorpayWalletTopupCallback, createDriverWithdrawalRequest, createOwnerFleetDriver, updateOwnerFleetDriver, deleteOwnerFleetDriver, updateOwnerFleetVehicle, deleteCurrentDriverAccount, deleteDriverEmergencyContact, claimDriverIncentiveReward, goOffline, goOnline, getCurrentDriver, getDriverPaymentQrStatus, getDriverApprovalStatus, getDriverDocumentTemplates, getDriverVehicleFieldTemplates, getDriverEmergencyContacts, getDriverIncentives, getDriverNotifications, startDriverScheduledRide, cancelDriverScheduledRide, acceptDriverScheduledRide,
+  getDriverScheduledRides, saveDriverFcmToken, getOwnerFleetDrivers, getOwnerFleetDashboard, getOwnerFleetZones, getMyWallet, getOnboardingSession, getOnboardingSignupOptions, getServiceLocations, loginDriver, startDriverLoginOtpRequest, saveOnboardingDocuments, saveOnboardingRoleDetails, saveOnboardingRole, saveOnboardingPersonal, saveOnboardingReferral, saveOnboardingVehicle, verifyOnboardingLicenseDocument, verifyOnboardingVehicleRc, requestDriverAccountDeletion, startOnboarding, createDriverWalletTopupOrder, createDriverPhonePeWalletTopupOrder, verifyDriverWalletTopup, verifyDriverPhonePeWalletTopup, verifyCurrentDriverBankDetails, verifyCurrentDriverBankDocument, verifyCurrentDriverUpiDetails, verifyCurrentDriverLicenseDocument, verifyCurrentDriverGstinDocument, verifyCurrentDriverPanDocument, verifyCurrentDriverRcDocument, updateCurrentDriver, updateDriverVehicle, verifyOnboardingOtp, verifyDriverLoginOtpRequest, addOwnerVehicle, getOwnerFleetVehicles, deleteOwnerFleetVehicle, updateCurrentDriverDocument, getPoolingDriverBookings, getOwnerPoolingVehicles, createOwnerPoolingVehicle, updateOwnerPoolingVehicle, deleteOwnerPoolingVehicle, startPoolingOnboardingRequest, verifyPoolingOnboardingOtpRequest, getPoolingOnboardingSessionRequest, savePoolingOnboardingDetailsRequest, completePoolingOnboardingRequest, uploadPoolingOnboardingImageRequest } from "../controllers/driverController.js";
 import { triggerDriverSosAlert } from '../../safety/controllers/safetyController.js';
 import { listActiveSurges } from '../../services/surgeService.js';
 import { Driver } from '../models/Driver.js';
@@ -69,6 +72,16 @@ driverRouter.get(
   "/ride-offers",
   authenticate(["driver"]),
   asyncHandler(getPendingRideOffers),
+);
+driverRouter.post(
+  "/ride-offers/:rideId/accept",
+  authenticate(["driver"]),
+  acceptRideOffer,
+);
+driverRouter.post(
+  "/ride-offers/:rideId/reject",
+  authenticate(["driver"]),
+  rejectRideOffer,
 );
 driverRouter.post(
   "/ride-offers/:rideId/bid",
@@ -172,6 +185,16 @@ driverRouter.get(
   "/scheduled-rides",
   authenticate(["driver"]),
   asyncHandler(getDriverScheduledRides),
+);
+driverRouter.post(
+  "/scheduled-rides/:rideId/accept",
+  authenticate(["driver"]),
+  asyncHandler(acceptDriverScheduledRide),
+);
+driverRouter.post(
+  "/scheduled-rides/:rideId/start",
+  authenticate(["driver"]),
+  asyncHandler(startDriverScheduledRide),
 );
 driverRouter.post(
   "/scheduled-rides/:rideId/cancel",

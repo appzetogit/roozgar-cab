@@ -44,7 +44,7 @@ const clearUserActiveRideIfPresent = async (user) => {
     return;
   }
 
-  if ([RIDE_STATUS.COMPLETED, RIDE_STATUS.CANCELLED].includes(activeRide.status)) {
+  if ([RIDE_STATUS.COMPLETED, RIDE_STATUS.CANCELLED].includes(activeRide.status) || isRideScheduledForFuture(activeRide)) {
     user.currentRideId = null;
     await user.save();
     return;
@@ -91,6 +91,25 @@ export const clearDriverActiveRideIfStale = async (driverOrId) => {
 const normalizeRidePaymentMethod = (paymentMethod) => (
   !paymentMethod || String(paymentMethod).trim().toLowerCase() === 'cash' ? 'cash' : 'online'
 );
+
+const isNonCabOutstationVehicle = (vehicle = {}) => {
+  if (!vehicle) return false;
+  const tt = String(vehicle.transport_type || '').trim().toLowerCase();
+  const dc = String(vehicle.delivery_category || '').trim().toLowerCase();
+  if (tt === 'delivery' || dc) return true;
+  const text = [
+    vehicle.icon_types,
+    vehicle.category,
+    vehicle.vehicle_type,
+    vehicle.name,
+  ].map((v) => String(v || '').toLowerCase()).join(' ');
+  const blocked = [
+    'bike', 'scooter', 'scooty', 'moto', 'two_wheeler', 'two-wheeler',
+    '2wheeler', 'auto', 'rickshaw', 'erickshaw', 'e-rickshaw',
+    'tuktuk', 'tuk', 'parcel', 'truck', 'mover', 'bus',
+  ];
+  return blocked.some((word) => text.includes(word));
+};
 
 const normalizeServiceType = (serviceType) => {
   const normalized = String(serviceType || 'ride').trim().toLowerCase();
@@ -455,9 +474,14 @@ const getScheduledRideTimestamp = (ride = {}) => {
   return Number.isFinite(time) ? time : NaN;
 };
 
+const SCHEDULED_ACTIVATION_WINDOW_MS = 30 * 60 * 1000;
+
 export const isRideScheduledForFuture = (ride = {}, referenceTime = new Date()) => {
+  if (ride?.scheduledActivatedAt) return false;
+  const live = String(ride?.liveStatus || '').toLowerCase();
+  if (['arriving', 'started', 'arrived', 'completed'].includes(live)) return false;
   const scheduledTime = getScheduledRideTimestamp(ride);
-  return Number.isFinite(scheduledTime) && scheduledTime > new Date(referenceTime).getTime();
+  return Number.isFinite(scheduledTime) && scheduledTime > new Date(referenceTime).getTime() + SCHEDULED_ACTIVATION_WINDOW_MS;
 };
 
 const getScheduledRideCommitmentWindow = (ride = {}) => {
@@ -1261,8 +1285,11 @@ const createRideRecordCore = async ({
     ? Math.round((Math.max(0, quotedFare - appToll) + rideTollCharges.total) * 100) / 100
     : quotedFare;
   const primaryVehicle = primaryVehicleTypeId
-    ? await Vehicle.findById(primaryVehicleTypeId).select('name icon_types category vehicle_type icon map_icon image dispatch_type admin_commission_type_from_driver admin_commission_from_driver admin_commission_type_for_owner admin_commission_for_owner').lean()
+    ? await Vehicle.findById(primaryVehicleTypeId).select('name icon_types category vehicle_type transport_type delivery_category icon map_icon image dispatch_type admin_commission_type_from_driver admin_commission_from_driver admin_commission_type_for_owner admin_commission_for_owner').lean()
     : null;
+  if (normalizeServiceType(serviceType) === 'intercity' && isNonCabOutstationVehicle(primaryVehicle)) {
+    throw new ApiError(400, 'Outstation rides are only available for cabs');
+  }
   const resolvedVehicleIconUrl = String(
     vehicleIconUrl || primaryVehicle?.image || primaryVehicle?.map_icon || primaryVehicle?.icon || '',
   ).trim();
@@ -1664,8 +1691,10 @@ const createRideRecordCore = async ({
       liveStatus: RIDE_LIVE_STATUS.SEARCHING,
     });
 
-    user.currentRideId = ride._id;
-    await user.save();
+    if (!isRideScheduledForFuture(ride)) {
+      user.currentRideId = ride._id;
+      await user.save();
+    }
     await syncDeliveryWithRide(ride);
 
     return ride;
@@ -1738,8 +1767,10 @@ const createRideRecordCore = async ({
 
       const rideDoc = ride[0];
 
-      user.currentRideId = rideDoc._id;
-      await user.save({ session });
+      if (!isRideScheduledForFuture(rideDoc)) {
+        user.currentRideId = rideDoc._id;
+        await user.save({ session });
+      }
 
       await applyPromoToRideInTransaction({
         session,
@@ -1799,7 +1830,7 @@ const driverLocationSeed = (driver) => {
 export const getRideDetails = async (rideId) => {
   const ride = await Ride.findById(rideId)
     .populate('deliveryId')
-    .populate('userId', 'name phone profileImage')
+    .populate('userId', 'name phone profileImage rating')
     .populate('driverId', 'name phone profileImage vehicleType vehicleIconType vehicleNumber vehicleColor vehicleMake vehicleModel vehicleImage rating bankDetails.upiId bankDetails.qrCodeImage bankDetails.upiVerificationStatus bankDetails.upiVerifiedName');
 
   if (!ride) {
@@ -1964,6 +1995,7 @@ export const serializeRideRealtime = (ride) => ({
   dropLocation: ride.dropLocation,
   dropAddress: ride.dropAddress || '',
   scheduledAt: ride.scheduledAt || null,
+  scheduledActivatedAt: ride.scheduledActivatedAt || null,
   dispatchStartsAt: ride.scheduledAt ? new Date(new Date(ride.scheduledAt).getTime() - SCHEDULED_DISPATCH_LEAD_MS) : null,
   cancelledAt: ride.cancelledAt || null,
   cancelledBy: ride.cancelledBy || '',
@@ -2016,11 +2048,25 @@ export const getActiveRideForIdentity = async ({ role, entityId }) => {
   if (role === 'user') {
     const user = await User.findById(entityId).select('currentRideId');
 
-    if (!user?.currentRideId) {
-      return null;
+    if (user?.currentRideId) {
+      const current = await populateRideRealtime(user.currentRideId);
+      if (current && ![RIDE_STATUS.COMPLETED, RIDE_STATUS.CANCELLED].includes(current.status) && !isRideScheduledForFuture(current)) {
+        return current;
+      }
     }
 
-    return populateRideRealtime(user.currentRideId);
+    const dueScheduled = await Ride.find({
+      userId: entityId,
+      scheduledAt: { $ne: null },
+      status: { $in: [RIDE_STATUS.SEARCHING, RIDE_STATUS.ACCEPTED, RIDE_STATUS.ONGOING] },
+    }).sort({ scheduledAt: 1 }).limit(5);
+
+    const due = dueScheduled.find((r) => !isRideScheduledForFuture(r));
+    if (due) {
+      return populateRideRealtime(due._id);
+    }
+
+    return null;
   }
 
   if (role === 'driver') {
@@ -2036,6 +2082,23 @@ export const getActiveRideForIdentity = async ({ role, entityId }) => {
   }
 
   return null;
+};
+
+export const listUserScheduledRides = async (userId) => {
+  const rides = await Ride.find({
+    userId,
+    scheduledAt: { $ne: null },
+    status: { $in: [RIDE_STATUS.SEARCHING, RIDE_STATUS.ACCEPTED, RIDE_STATUS.ONGOING] },
+  })
+    .sort({ scheduledAt: 1 })
+    .limit(20)
+    .populate('deliveryId')
+    .populate('userId', 'name phone profileImage')
+    .populate('driverId', 'name phone profileImage vehicleType vehicleIconType vehicleNumber vehicleColor vehicleMake vehicleModel vehicleImage rating bankDetails.upiId bankDetails.qrCodeImage bankDetails.upiVerificationStatus bankDetails.upiVerifiedName');
+
+  return rides
+    .filter((ride) => isRideScheduledForFuture(ride))
+    .map(serializeRideRealtime);
 };
 
 export const listRideHistoryForIdentity = async ({ role, entityId, limit = 50, page = 1, category = 'all' }) => {
@@ -2192,6 +2255,18 @@ export const listRideHistoryForIdentity = async ({ role, entityId, limit = 50, p
       hasPrevPage: safePage > 1,
     },
   };
+};
+
+export const activateScheduledRideByDriver = async ({ rideId, driverId }) => {
+  const ride = await Ride.findOne({ _id: rideId, driverId, status: RIDE_STATUS.ACCEPTED });
+  if (!ride) throw new ApiError(404, 'Scheduled ride not found for this driver');
+  const driver = await Driver.findById(driverId).select('isOnline isOnRide currentLocation');
+  if (!driver?.isOnline) throw new ApiError(409, 'Go online before starting this scheduled ride');
+  if (driver.isOnRide) throw new ApiError(409, 'Complete your current ride before starting this scheduled trip');
+  const claimed = await Driver.findOneAndUpdate({ _id: driverId, isOnline: true, isOnRide: false }, { $set: { isOnRide: true } }, { new: true });
+  if (!claimed) throw new ApiError(409, 'Driver is currently busy on another ride');
+  await Ride.updateOne({ _id: rideId, driverId, status: RIDE_STATUS.ACCEPTED }, { $set: { scheduledActivatedAt: new Date(), ...driverLocationSeed(claimed) } });
+  return populateRideRealtime(ride._id);
 };
 
 export const acceptRideAssignment = async ({ rideId, driverId }) => {
@@ -2536,7 +2611,7 @@ export const updateRideLifecycle = async ({ rideId, driverId, nextStatus, paymen
 
   if (nextStatus === RIDE_LIVE_STATUS.COMPLETED) {
     await Promise.all([
-      User.findByIdAndUpdate(ride.userId, { currentRideId: null }),
+      User.updateOne({ _id: ride.userId, currentRideId: ride._id }, { $set: { currentRideId: null } }),
       Driver.findByIdAndUpdate(driverId, { isOnRide: false }),
     ]);
 
@@ -3157,4 +3232,49 @@ export const submitRideFeedback = async ({ rideId, userId, rating, comment = '',
   await Promise.all([ride.save(), driver.save()]);
 
   return populateRideRealtime(ride._id);
+};
+
+
+export const submitDriverRideFeedback = async ({ rideId, driverId, rating, comment = '' }) => {
+  const numericRating = Number(rating);
+  if (!Number.isFinite(numericRating) || numericRating < 1 || numericRating > 5) {
+    throw new ApiError(400, 'Rating must be between 1 and 5');
+  }
+
+  const ride = await Ride.findOne({
+    _id: rideId,
+    driverId,
+    status: RIDE_STATUS.COMPLETED,
+  });
+
+  if (!ride) {
+    throw new ApiError(404, 'Completed ride not found for this driver');
+  }
+
+  if (ride.driverFeedback?.submittedAt) {
+    throw new ApiError(409, 'Passenger rating already submitted for this ride');
+  }
+
+  const user = await User.findById(ride.userId);
+  if (!user) {
+    throw new ApiError(404, 'Passenger not found');
+  }
+
+  ride.driverFeedback = {
+    rating: numericRating,
+    comment: String(comment || '').trim(),
+    submittedAt: new Date(),
+  };
+
+  user.ratingCount = Number(user.ratingCount || 0) + 1;
+  user.totalRatingScore = Number(user.totalRatingScore || 0) + numericRating;
+  user.rating = Number((user.totalRatingScore / user.ratingCount).toFixed(1));
+
+  await Promise.all([ride.save(), user.save()]);
+
+  return {
+    rideId: String(ride._id),
+    rating: user.rating,
+    driverFeedback: ride.driverFeedback,
+  };
 };

@@ -53,7 +53,8 @@ import {
   hashPassword,
   signAccessToken,
 } from "../services/authService.js";
-import { cancelScheduledRideByDriver, emitToDriver } from "../../services/dispatchService.js";
+import { cancelScheduledRideByDriver, emitToDriver, notifyRideAccepted } from "../../services/dispatchService.js";
+import { acceptRideAssignment, activateScheduledRideByDriver, serializeRideRealtime } from "../../services/rideService.js";
 import { notifyLateAvailableDriver } from "../../services/dispatchService.js";
 import { driverTakesRentals, serializeRideRental } from "../../services/rentalPackageService.js";
 import { findZoneByPickup } from "../services/locationService.js";
@@ -1758,6 +1759,33 @@ export const getDriverScheduledRides = async (req, res) => {
       },
     },
   });
+};
+
+export const acceptDriverScheduledRide = async (req, res) => {
+  const rideId = toCleanString(req.params?.rideId);
+  if (!rideId) {
+    throw new ApiError(400, "Ride id is required");
+  }
+  const acceptedRide = await acceptRideAssignment({
+    rideId,
+    driverId: req.auth.sub,
+  });
+  await notifyRideAccepted(acceptedRide).catch(() => null);
+  const populated = await Ride.findById(acceptedRide._id)
+    .populate("userId", "name phone countryCode")
+    .lean();
+  res.json({
+    success: true,
+    message: "Scheduled ride accepted successfully",
+    data: serializeDriverScheduledRide(populated || acceptedRide, req.auth.sub),
+  });
+};
+
+export const startDriverScheduledRide = async (req, res) => {
+  const rideId = toCleanString(req.params?.rideId);
+  if (!rideId) throw new ApiError(400, "Ride id is required");
+  const ride = await activateScheduledRideByDriver({ rideId, driverId: req.auth.sub });
+  res.json({ success: true, message: "Scheduled ride started", data: serializeRideRealtime(ride) });
 };
 
 export const cancelDriverScheduledRide = async (req, res) => {

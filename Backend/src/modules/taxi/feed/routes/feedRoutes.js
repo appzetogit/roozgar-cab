@@ -14,7 +14,25 @@ const notBanned = (req, _res, next) =>
       ? Object.assign(new ApiError(403, 'You cannot use the ride feed right now'), { code: 'FEED_BANNED' })
       : undefined,
   );
-const driverOnly = [authenticate(['driver']), notBanned];
+const isCabDriverEntity = (driver = {}) => {
+  const reg = String(driver?.registerFor || '').trim().toLowerCase();
+  if (reg === 'parcel' || reg === 'delivery') return false;
+  const vt = String(driver?.vehicleType || '').trim().toLowerCase();
+  if (!vt) return true;
+  const nonCab = [
+    'bike', 'scooter', 'scooty', 'moto', 'two_wheeler', 'two-wheeler',
+    '2wheeler', 'auto', 'rickshaw', 'erickshaw', 'e-rickshaw',
+    'tuktuk', 'tuk', 'parcel', 'truck', 'mover', 'bus',
+  ];
+  return !nonCab.some((word) => vt.includes(word));
+};
+const cabDriverOnly = (req, _res, next) =>
+  next(
+    !isCabDriverEntity(req.auth?.entity)
+      ? Object.assign(new ApiError(403, 'Ride feed is only available for cab drivers'), { code: 'CAB_ONLY' })
+      : undefined,
+  );
+const driverOnly = [authenticate(['driver']), notBanned, cabDriverOnly];
 
 // 2 MB covers a 5-minute recording at ~32 kbps with headroom. Multer runs after
 // auth so anonymous callers cannot make the server buffer uploads.

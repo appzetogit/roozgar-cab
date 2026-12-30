@@ -13,6 +13,7 @@ import {
   ensureRideParticipantAccess,
   getAllowedRidePaymentMethodsForPricing,
   getActiveRideForIdentity,
+  listUserScheduledRides,
   getRideDetails,
   getRideRoom,
   increaseRideBidCeiling,
@@ -417,6 +418,14 @@ export const getRideById = async (req, res) => {
   res.json({
     success: true,
     data: { ...(typeof ride.toJSON === 'function' ? ride.toJSON() : ride), advancePaid: appliedAdvanceAmount(ride), amountDue: amountDueAfterAdvance(ride) },
+  });
+};
+
+export const getMyScheduledRides = async (req, res) => {
+  const results = await listUserScheduledRides(req.auth.sub);
+  res.json({
+    success: true,
+    data: { results },
   });
 };
 
@@ -1626,4 +1635,20 @@ export const verifyOutstationAdvance = async (req, res) => {
 
   const advance = await markAdvancePaid({ advanceId, userId: req.auth.sub, orderId, paymentId });
   res.json({ success: true, data: { advanceId: String(advance._id), status: advance.status, amount: advance.amount } });
+};
+
+
+export const submitDriverFeedback = async (req, res) => {
+  const result = await submitDriverRideFeedback({
+    rideId: req.params.rideId,
+    driverId: req.auth.sub,
+    rating: req.body?.rating,
+    comment: req.body?.comment,
+  });
+
+  res.json({
+    success: true,
+    message: 'Passenger rating submitted',
+    data: result,
+  });
 };

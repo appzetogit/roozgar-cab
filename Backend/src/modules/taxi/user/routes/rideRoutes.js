@@ -19,10 +19,12 @@ import {
   getRideAppTipSettings,
   getRideBiddingSettings,
   getMyActiveRide,
+  getMyScheduledRides,
   getRideById,
   listMyRides,
   listAvailableDrivers,
   payRideCompletionWithWallet,
+  submitDriverFeedback,
   submitRideReview,
   updateRideBidCeiling,
   enableBidding,
@@ -48,6 +50,7 @@ rideRouter.post('/outstation/advance/order', authenticate(['user']), paymentOrde
 rideRouter.post('/outstation/advance/verify', authenticate(['user']), asyncHandler(verifyOutstationAdvance));
 rideRouter.get('/available-drivers', availableDriversRateLimit, asyncHandler(listAvailableDrivers));
 rideRouter.get('/active/me', authenticate(['user', 'driver']), asyncHandler(getMyActiveRide));
+rideRouter.get('/scheduled/me', authenticate(['user']), asyncHandler(getMyScheduledRides));
 rideRouter.patch('/:rideId/cancel', authenticate(['user']), asyncHandler(cancelRide));
 rideRouter.get('/:rideId/bids', authenticate(['user']), asyncHandler(getRideBids));
 rideRouter.patch('/:rideId/bids/ceiling', authenticate(['user']), asyncHandler(updateRideBidCeiling));
@@ -66,3 +69,4 @@ rideRouter.post('/:rideId/fare-payment/razorpay/verify', authenticate(['user']),
 rideRouter.post('/:rideId/tip/razorpay/order', authenticate(['user']), paymentOrderRateLimit, asyncHandler(createRazorpayRideTipOrder));
 rideRouter.post('/:rideId/tip/razorpay/verify', authenticate(['user']), asyncHandler(verifyRazorpayRideTip));
 rideRouter.patch('/:rideId/feedback', authenticate(['user']), asyncHandler(submitRideReview));
+rideRouter.post('/:rideId/driver-feedback', authenticate(['driver']), asyncHandler(submitDriverFeedback));

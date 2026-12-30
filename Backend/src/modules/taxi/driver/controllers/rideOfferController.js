@@ -4,8 +4,8 @@ import { Vehicle } from '../../admin/models/Vehicle.js';
 import { RIDE_STATUS } from '../../constants/index.js';
 import { resolveTransportDispatchConfig } from '../../services/transportSettingsService.js';
 import { serializeRideRental } from '../../services/rentalPackageService.js';
-import { serializeDriverCounterOffer, serializeTollCharges, submitRideBid } from '../../services/rideService.js';
-import { notifyRideBidUpdated } from '../../services/dispatchService.js';
+import { acceptRideAssignment, serializeDriverCounterOffer, serializeTollCharges, submitRideBid } from '../../services/rideService.js';
+import { markDriverRejectedFromDispatch, notifyRideAccepted, notifyRideBidUpdated } from '../../services/dispatchService.js';
 import { amountDueAfterAdvance, appliedAdvanceAmount } from '../../services/rideAdvanceService.js';
 
 /**
@@ -144,4 +144,23 @@ export const submitRideOfferBid = asyncHandler(async (req, res) => {
   const result = await submitRideBid({ rideId: req.params.rideId, driverId: req.auth.sub, bidFare: req.body?.bidFare });
   await notifyRideBidUpdated(result);
   ok(res, { bid: result.bid });
+});
+
+
+export const acceptRideOffer = asyncHandler(async (req, res) => {
+  const rideId = String(req.params?.rideId || '').trim();
+  const acceptedRide = await acceptRideAssignment({
+    rideId,
+    driverId: req.auth.sub,
+  });
+  await notifyRideAccepted(acceptedRide).catch(() => null);
+  ok(res, { rideId: String(acceptedRide._id), status: acceptedRide.status });
+});
+
+export const rejectRideOffer = asyncHandler(async (req, res) => {
+  const rideId = String(req.params?.rideId || '').trim();
+  if (rideId) {
+    await markDriverRejectedFromDispatch(rideId, req.auth.sub).catch(() => null);
+  }
+  ok(res, { rideId, rejected: true });
 });

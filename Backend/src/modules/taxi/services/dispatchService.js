@@ -44,6 +44,12 @@ const LATE_DRIVER_NOTIFICATION_COOLDOWN_MS = 10_000;
 /// than exactly at pickup. Override with SCHEDULED_DISPATCH_LEAD_MINUTES.
 /// (Defined in transportSettingsService so the ride response can show dispatchStartsAt too.)
 const SCHEDULED_NEAR_END_MS = 5 * 60 * 1000;
+const OUTSTATION_REDISPATCH_2H_MS = 2 * 60 * 60 * 1000;
+const OUTSTATION_REDISPATCH_30M_MS = 30 * 60 * 1000;
+
+const isOutstationScheduledRide = (ride = {}) =>
+  String(ride?.serviceType || '').trim().toLowerCase() === 'intercity' &&
+  Boolean(ride?.scheduledAt);
 
 /// A scheduled ride is searched until its pickup time, but at least as long as a normal ride and at most the scheduled
 /// window (setting maximum_time_for_find_drivers_for_scheduled_ride). Measured from when the search began.
@@ -1600,6 +1606,13 @@ const dispatchAttempt = async (rideId, attemptIndex = 0) => {
         ? Math.max(1000, Math.min(dispatchConfig.retryDelayMs, scheduledRemainingMs))
         : dispatchConfig.retryDelayMs;
       const timer = setTimeout(() => {
+        if (isOutstationScheduledRide(ride) && ride.scheduledAt && new Date(ride.scheduledAt).getTime() > Date.now()) {
+          Ride.updateOne(
+            { _id: rideId },
+            { $set: { 'dispatchTracking.initialDispatchDoneAt': new Date() } },
+          ).catch(() => null).finally(() => stopDispatchFlow(rideId));
+          return;
+        }
         closeRideAsUnmatched(rideId)
           .catch((error) => console.error('Failed to mark ride unmatched', error))
           .finally(() => stopDispatchFlow(rideId));
@@ -1648,7 +1661,10 @@ export const startDispatchFlow = async (ride, { forceRestart = false } = {}) => 
     ? scheduledAt.getTime() - SCHEDULED_DISPATCH_LEAD_MS - Date.now()
     : 0;
   const bookingMode = String(ride?.bookingMode || 'normal').trim().toLowerCase();
-  const shouldDispatchImmediately = bookingMode === 'bidding';
+  const isOutstationImmediate =
+    isOutstationScheduledRide(ride) &&
+    (!ride?.dispatchTracking?.initialDispatchDoneAt || forceRestart);
+  const shouldDispatchImmediately = bookingMode === 'bidding' || isOutstationImmediate;
 
   if (!shouldDispatchImmediately && scheduledAt && Number.isFinite(delayMs) && delayMs > 0) {
     const rideId = String(ride._id);
@@ -1671,21 +1687,119 @@ export const startDispatchFlow = async (ride, { forceRestart = false } = {}) => 
 };
 
 export const restoreScheduledDispatches = async () => {
+  const now = new Date();
+  const nowMs = now.getTime();
   const rides = await Ride.find({
     status: RIDE_STATUS.SEARCHING,
     liveStatus: RIDE_LIVE_STATUS.SEARCHING,
-    // Website booking enquiries carry a placeholder pickup point, so dispatching
-    // them searches an arbitrary location, finds nobody, and auto-cancels the
-    // request before anyone in admin has seen it.
     bookingSource: { $ne: 'website' },
-  }).select('_id scheduledAt bookingMode dispatchTracking');
+  }).select('_id serviceType driverId scheduledAt bookingMode dispatchTracking');
 
   for (const ride of rides) {
+    if (isOutstationScheduledRide(ride)) {
+      const pickupMs = new Date(ride.scheduledAt).getTime();
+      if (!Number.isFinite(pickupMs)) continue;
+      if (pickupMs <= nowMs) {
+        await closeRideAsUnmatched(ride._id).catch(() => null);
+        stopDispatchFlow(ride._id);
+        continue;
+      }
+      if (hasLocalDispatchFlow(ride._id)) continue;
+
+      const msLeft = pickupMs - nowMs;
+      if (!ride.dispatchTracking?.initialDispatchDoneAt) {
+        await startDispatchFlow(ride);
+      } else if (
+        msLeft <= OUTSTATION_REDISPATCH_2H_MS &&
+        msLeft > OUTSTATION_REDISPATCH_30M_MS &&
+        !ride.dispatchTracking?.sameDayRedispatch2hAt
+      ) {
+        await Ride.updateOne(
+          { _id: ride._id },
+          {
+            $set: {
+              'dispatchTracking.notifiedDriverIds': [],
+              'dispatchTracking.sameDayRedispatch2hAt': now,
+            },
+          },
+        ).catch(() => null);
+        await startDispatchFlow(ride, { forceRestart: true });
+      } else if (
+        msLeft <= OUTSTATION_REDISPATCH_30M_MS &&
+        !ride.dispatchTracking?.sameDayRedispatch30mAt
+      ) {
+        await Ride.updateOne(
+          { _id: ride._id },
+          {
+            $set: {
+              'dispatchTracking.notifiedDriverIds': [],
+              'dispatchTracking.sameDayRedispatch30mAt': now,
+            },
+          },
+        ).catch(() => null);
+        await startDispatchFlow(ride, { forceRestart: true });
+      }
+      continue;
+    }
+
     if (hasLocalDispatchFlow(ride._id)) {
       continue;
     }
 
     await startDispatchFlow(ride);
+  }
+
+  // Send 2h & 30m ride-day reminders to drivers who already accepted scheduled rides.
+  const reminderWindowEnd = new Date(nowMs + OUTSTATION_REDISPATCH_2H_MS);
+  const upcomingAssigned = await Ride.find({
+    status: RIDE_STATUS.ACCEPTED,
+    driverId: { $ne: null },
+    scheduledAt: { $gt: now, $lte: reminderWindowEnd },
+    $or: [
+      { 'dispatchTracking.driverReminder2hSentAt': null },
+      { 'dispatchTracking.driverReminder30mSentAt': null },
+    ],
+  }).select('_id driverId serviceType scheduledAt pickupAddress dropAddress dispatchTracking').lean();
+
+  for (const ride of upcomingAssigned) {
+    const pickupMs = new Date(ride.scheduledAt).getTime();
+    const msLeft = pickupMs - nowMs;
+    const driverId = String(ride.driverId || '');
+    if (!driverId) continue;
+
+    if (msLeft <= OUTSTATION_REDISPATCH_30M_MS && !ride.dispatchTracking?.driverReminder30mSentAt) {
+      const claimed = await Ride.findOneAndUpdate(
+        { _id: ride._id, 'dispatchTracking.driverReminder30mSentAt': null },
+        { $set: { 'dispatchTracking.driverReminder30mSentAt': now } },
+      );
+      if (claimed) {
+        const title = 'Scheduled Ride Starting Soon';
+        const body = `Pickup in ~30 mins: ${ride.pickupAddress || 'Pickup'} -> ${ride.dropAddress || 'Drop'}`;
+        emitToDriver(driverId, 'scheduledRideReminder', { rideId: String(ride._id), title, body, scheduledAt: ride.scheduledAt });
+        sendPushNotificationToEntities({
+          driverIds: [driverId],
+          title,
+          body,
+          data: { type: 'scheduled_ride_reminder', rideId: String(ride._id), serviceType: ride.serviceType || 'ride' },
+        }).catch(() => null);
+      }
+    } else if (msLeft <= OUTSTATION_REDISPATCH_2H_MS && msLeft > OUTSTATION_REDISPATCH_30M_MS && !ride.dispatchTracking?.driverReminder2hSentAt) {
+      const claimed = await Ride.findOneAndUpdate(
+        { _id: ride._id, 'dispatchTracking.driverReminder2hSentAt': null },
+        { $set: { 'dispatchTracking.driverReminder2hSentAt': now } },
+      );
+      if (claimed) {
+        const title = 'Upcoming Scheduled Ride Today';
+        const body = `Pickup in ~2 hours: ${ride.pickupAddress || 'Pickup'} -> ${ride.dropAddress || 'Drop'}`;
+        emitToDriver(driverId, 'scheduledRideReminder', { rideId: String(ride._id), title, body, scheduledAt: ride.scheduledAt });
+        sendPushNotificationToEntities({
+          driverIds: [driverId],
+          title,
+          body,
+          data: { type: 'scheduled_ride_reminder', rideId: String(ride._id), serviceType: ride.serviceType || 'ride' },
+        }).catch(() => null);
+      }
+    }
   }
 };
 
@@ -1826,6 +1940,8 @@ export const notifyRideAccepted = async (ride) => {
     status: populatedRide.status,
     liveStatus: populatedRide.liveStatus,
     otp: populatedRide.otp || '',
+    scheduledAt: populatedRide.scheduledAt || null,
+    scheduledActivatedAt: populatedRide.scheduledActivatedAt || null,
     vehicleIconType: populatedRide.vehicleIconType || '',
     vehicleIconUrl: populatedRide.vehicleIconUrl || '',
     driver: populatedRide.driverId,
@@ -1883,6 +1999,8 @@ export const notifyRideAccepted = async (ride) => {
     status: populatedRide.status,
     liveStatus: populatedRide.liveStatus,
     acceptedAt: populatedRide.acceptedAt,
+    scheduledAt: populatedRide.scheduledAt || null,
+    scheduledActivatedAt: populatedRide.scheduledActivatedAt || null,
     otp: populatedRide.otp || '',
   });
 

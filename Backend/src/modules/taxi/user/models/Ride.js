@@ -77,6 +77,26 @@ const rideSchema = new mongoose.Schema(
         type: Date,
         default: null,
       },
+      initialDispatchDoneAt: {
+        type: Date,
+        default: null,
+      },
+      sameDayRedispatch2hAt: {
+        type: Date,
+        default: null,
+      },
+      sameDayRedispatch30mAt: {
+        type: Date,
+        default: null,
+      },
+      driverReminder2hSentAt: {
+        type: Date,
+        default: null,
+      },
+      driverReminder30mSentAt: {
+        type: Date,
+        default: null,
+      },
       nearEndNotifiedAt: {
         type: Date,
         default: null,
@@ -293,6 +313,10 @@ const rideSchema = new mongoose.Schema(
       type: Date,
       default: null,
       index: true,
+    },
+    scheduledActivatedAt: {
+      type: Date,
+      default: null,
     },
     status: {
       type: String,
@@ -879,6 +903,24 @@ const rideSchema = new mongoose.Schema(
     completedAt: {
       type: Date,
       default: null,
+    },
+    driverFeedback: {
+      rating: {
+        type: Number,
+        default: null,
+        min: 1,
+        max: 5,
+      },
+      comment: {
+        type: String,
+        default: '',
+        trim: true,
+        maxlength: 500,
+      },
+      submittedAt: {
+        type: Date,
+        default: null,
+      },
     },
     feedback: {
       rating: {
