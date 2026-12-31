@@ -712,7 +712,14 @@ export const emitToAdmins = (event, payload) => {
   emitToRoom(getAdminRoom(), event, payload);
 };
 
-// A new booking (city, airport, outstation, rental, parcel; not a share ride) reached the system: the admin panel plays
+// Someone took the booking or it was cancelled: the admin panel stops ringing for it.
+export const closeBookingAlert = (rideId) => emitToAdmins('booking_closed', { rideId: String(rideId) });
+
+// Something other than a booking waits for the admin (withdrawal, ticket, registration...). Every admin gets this whatever
+// their permissions, so it carries only what kind it is and the page to open, never names or amounts.
+export const announceAdminRequest = (label, path) => emitToAdmins('new_request', { label, path });
+
+// A new booking (city, airport, outstation, rental, parcel, website; share rides and pooling send their own) reached the system: the admin panel plays
 // its alert sound and shows the booking. Best effort and never awaited by the booking: it must not fail or slow it.
 export const announceNewBooking = async (ride) => {
   try {
@@ -730,6 +737,7 @@ export const announceNewBooking = async (ride) => {
       kindLabel: kind.label,
       serviceType: found.serviceType || 'ride',
       rideId: String(found._id),
+      open: found.status === RIDE_STATUS.SEARCHING, // false: a driver was faster than this message, so nothing to ring for
       requestId: `${isParcel ? 'DEL' : 'REQ'}_${String(found._id).slice(-12).toUpperCase()}`,
       fare: Number(found.fare || 0),
       pickupAddress: found.pickupAddress || '',
@@ -1061,6 +1069,7 @@ const closeRideAsUnmatched = async (rideId) => {
   await User.findByIdAndUpdate(ride.userId, { currentRideId: null });
   await persistDispatchTrackingProgress({ rideId, reset: true }).catch(() => null);
 
+  closeBookingAlert(ride._id);
   emitToRoom(getUserRoom(ride.userId), 'rideCancelled', {
     rideId: String(ride._id),
     room: getRideRoom(ride._id),
@@ -1137,6 +1146,7 @@ export const cancelRideByAdmin = async (rideId) => {
   ]);
   await persistDispatchTrackingProgress({ rideId, reset: true }).catch(() => null);
 
+  closeBookingAlert(ride._id);
   emitToRoom(getUserRoom(ride.userId), 'rideCancelled', {
     rideId: String(ride._id),
     room: getRideRoom(ride._id),
@@ -1249,6 +1259,7 @@ export const cancelRideByUser = async ({ rideId, userId }) => {
 
   await persistDispatchTrackingProgress({ rideId, reset: true }).catch(() => null);
 
+  closeBookingAlert(ride._id);
   emitToRoom(getUserRoom(ride.userId), 'rideCancelled', {
     rideId: String(ride._id),
     room: getRideRoom(ride._id),
@@ -1397,6 +1408,7 @@ export const cancelScheduledRideByDriver = async ({ rideId, driverId }) => {
 
   const cancelReason = 'Your scheduled ride was cancelled by the driver.';
 
+  closeBookingAlert(ride._id);
   emitToRoom(getUserRoom(ride.userId), 'rideCancelled', {
     rideId: String(ride._id),
     room: getRideRoom(ride._id),
@@ -1919,6 +1931,7 @@ export const notifyLateAvailableDriver = async (driverId) => {
 
 export const notifyRideAccepted = async (ride) => {
   const state = getDispatchState(ride._id);
+  closeBookingAlert(ride._id);
   stopDispatchFlow(ride._id);
   await persistDispatchTrackingProgress({ rideId: ride._id, reset: true }).catch(() => null);
 

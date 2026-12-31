@@ -22,7 +22,7 @@ import {
   creditOwnerWallet,
   resolveCommissionConfigForRide,
 } from '../../driver/services/walletService.js';
-import { emitToDriver, emitToUser } from '../../services/dispatchService.js';
+import { closeBookingAlert, emitToAdmins, emitToDriver, emitToUser } from '../../services/dispatchService.js';
 import { sendPushNotificationToEntities } from '../../services/pushNotificationService.js';
 
 // Share Ride service: everything a rider, driver, owner and the (read-only)
@@ -866,6 +866,7 @@ export const rejectShareRequest = async ({ driverId, rideId }) => {
     { returnDocument: 'after' },
   );
   if (asked) {
+    closeBookingAlert(asked._id);
     notifyUser(asked, 'Request declined', 'The driver could not take you on this trip. You can pick another trip.', 'share_declined');
     return { rideId: idOf(rideId), rejected: true };
   }
@@ -1196,6 +1197,7 @@ const sendClosed = (driverIds, rideId) => {
 
 // The request was taken, cancelled or expired: stop the offer card (and its voice) on every phone that got it.
 function closeShareOffers(ride, except = []) {
+  closeBookingAlert(ride._id);
   const skip = new Set(except.map(idOf));
   sendClosed((ride.notifiedDriverIds || []).filter((id) => !skip.has(idOf(id))), ride._id);
 }
@@ -1211,6 +1213,10 @@ async function closeOffersForDriver(driverId) {
 // enough free seats for THIS request (a 2-seat request is never offered to a driver who has 1 seat left).
 // Each gets a data-only push (wakes a killed app into the full-screen card with voice) and the socket event.
 export async function notifyNewRequest(ride) {
+  emitToAdmins('new_booking', {
+    type: 'share', kind: 'share', kindLabel: 'Share Ride', rideId: idOf(ride._id), open: true, path: '/admin/share-rides',
+    fare: ride.fare, pickupAddress: ride.pickup?.address || '', dropAddress: ride.drop?.address || '', userName: ride.passenger?.name || '',
+  });
   if (ride.requestedDriverId) return notifyRequestedDriver(ride);
   const rider = { pickup: coordsOf(ride.pickup), drop: coordsOf(ride.drop) };
   const lineFit = new Set();

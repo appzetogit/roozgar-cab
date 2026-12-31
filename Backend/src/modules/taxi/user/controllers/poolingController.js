@@ -7,6 +7,7 @@ import { asyncHandler } from '../../../../utils/asyncHandler.js';
 import { ApiError } from '../../../../utils/ApiError.js';
 import { resolveConfiguredGatewayCredentials } from '../../services/paymentGatewayService.js';
 import { settlePoolingBookingWallets } from '../../admin/services/poolingWalletService.js';
+import { emitToAdmins } from '../../services/dispatchService.js';
 
 const ok = (res, data, message) => res.status(200).json({ success: true, data, message });
 const created = (res, data, message) => res.status(201).json({ success: true, data, message });
@@ -523,6 +524,12 @@ export const verifyPoolingBookingPayment = asyncHandler(async (req, res) => {
     }
     throw error;
   }
+
+  // Paid and confirmed already, so the panel chimes once instead of ringing until someone accepts.
+  emitToAdmins('new_booking', {
+    type: 'pooling', kind: 'pooling', kindLabel: 'Pooling', rideId: String(booking._id), requestId: booking.bookingId, open: false,
+    path: '/admin/pooling/bookings', fare: booking.fare, pickupAddress: booking.pickupLabel, dropAddress: booking.dropLabel,
+  });
 
   // Only now, after the seats are actually confirmed (not before - a seat-clash
   // rollback above must never have already paid the driver/owner).

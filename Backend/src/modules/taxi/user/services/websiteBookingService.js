@@ -2,6 +2,7 @@ import { ApiError } from '../../../../utils/ApiError.js';
 import { User } from '../models/User.js';
 import { Ride } from '../models/Ride.js';
 import { RIDE_STATUS, RIDE_LIVE_STATUS } from '../../constants/index.js';
+import { announceNewBooking } from '../../services/dispatchService.js';
 
 /**
  * Booking enquiries from the public marketing site.
@@ -69,6 +70,7 @@ export const createWebsiteBookingRequest = async (payload = {}) => {
     scheduledAt: scheduledAt && !Number.isNaN(scheduledAt.valueOf()) ? scheduledAt : null,
     paymentMethod: 'cash',
   });
+  announceNewBooking(ride);
 
   return {
     requestId: `REQ_${String(ride._id).slice(-12).toUpperCase()}`,

@@ -3,7 +3,7 @@ import { ApiError } from '../../../../utils/ApiError.js';
 import { Driver } from '../models/Driver.js';
 import { DriverVehicleRequest } from '../models/DriverVehicleRequest.js';
 import { Vehicle } from '../../admin/models/Vehicle.js';
-import { emitToDriver } from '../../services/dispatchService.js';
+import { announceAdminRequest, emitToDriver } from '../../services/dispatchService.js';
 import { sendPushNotificationToEntities } from '../../services/pushNotificationService.js';
 import { VEHICLE_NUMBER_PATTERNS } from './onboardingService.js';
 
@@ -182,6 +182,8 @@ export const requestDriverVehicle = async (driverId, body = {}) => {
     documents: cleanDocuments(body.documents),
   });
   if (driver.isModified()) await driver.save({ validateModifiedOnly: true });
+
+  announceAdminRequest('Driver vehicle request', '/admin/drivers/vehicle-requests');
 
   const names = await typeNames([request]);
   return serializeVehicle(request, names, { status: request.status, createdAt: request.createdAt });

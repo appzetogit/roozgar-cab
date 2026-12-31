@@ -175,6 +175,36 @@ const parcelLike = await book({ serviceType: 'parcel', parcel: { category: 'docu
 await dispatch.announceNewBooking(parcelLike);
 assert.match(heard.find((h) => h.event === 'new_booking').payload.requestId, /^DEL_/, 'a parcel keeps its DEL_ id and type');
 assert.equal(heard.find((h) => h.event === 'new_booking').payload.type, 'parcel');
+// it stops ringing when a driver gets the booking, when it is cancelled, and never starts for one already taken
+assert.equal(alert.payload.open, true);
+const closed = [];
+dispatch.setSocketServer({ to: (room) => ({ emit: (event, payload) => {
+  heard.push({ room, event, payload });
+  if (room === dispatch.getAdminRoom() && event === 'booking_closed') closed.push(payload.rideId);
+} }) });
+const taken = await book();
+assert.ok(closed.includes(String(parcelLike._id)), 'the rider booked again, which cancels the waiting booking: its alert closes');
+const given = await call('POST', `/admin/ride-requests/${taken._id}/assign-driver`, tAdmin, { driverId: String(farther._id) });
+assert.equal(given.status, 200, JSON.stringify(given.body).slice(0, 200));
+assert.ok(closed.includes(String(taken._id)), 'accepted: the alert closes');
+heard.length = 0;
+await dispatch.announceNewBooking(taken);
+assert.equal(heard.find((h) => h.event === 'new_booking').payload.open, false);
+const dropped = await book();
+await dispatch.cancelRideByUser({ rideId: String(dropped._id), userId: String(rider._id) });
+assert.ok(closed.includes(String(dropped._id)), 'cancelled by the rider: the alert closes');
+// a booking from the website, and the other requests that wait for the admin
+heard.length = 0;
+const { createWebsiteBookingRequest } = await import('../src/modules/taxi/user/services/websiteBookingService.js');
+const web = await createWebsiteBookingRequest({ name: 'Web Rider', phone: '9000000099', pickup: 'A', drop: 'B' });
+for (let i = 0; i < 40 && !heard.length; i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); });
+assert.equal(heard.find((h) => h.event === 'new_booking')?.payload.rideId, web.rideId, 'a website booking rings too');
+heard.length = 0;
+const { SupportTicketTitle } = await import('../src/modules/taxi/support/models/SupportTicketTitle.js');
+const title = await SupportTicketTitle.create({ title: 'Help', userType: 'user', supportType: 'general', active: true });
+const ticket = await call('POST', '/support/tickets', tokenFor(rider._id, 'user'), { titleId: String(title._id), message: 'Please help' });
+assert.equal(ticket.status, 201, JSON.stringify(ticket.body));
+assert.deepEqual(heard.find((h) => h.event === 'new_request')?.payload, { label: 'New support ticket', path: '/admin/support/tickets' });
 // never throws: a ride that is gone is simply not announced
 heard.length = 0;
 await dispatch.announceNewBooking({ _id: new mongoose.Types.ObjectId() });

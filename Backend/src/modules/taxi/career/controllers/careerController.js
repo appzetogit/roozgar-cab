@@ -2,6 +2,7 @@ import { ApiError } from '../../../../utils/ApiError.js';
 import { CareerJob } from '../models/CareerJob.js';
 import { CareerApplication } from '../models/CareerApplication.js';
 import { uploadRawFile } from '../../../../utils/fileUpload.js';
+import { announceAdminRequest } from '../../services/dispatchService.js';
 
 // --- User / Public Handlers ---
 
@@ -48,6 +49,7 @@ export const submitApplication = async (req, res) => {
     resumeUrl: resumeUrl || '',
     status: 'pending'
   });
+  announceAdminRequest('New job application', '/admin/careers/applications');
 
   res.status(201).json({
     success: true,

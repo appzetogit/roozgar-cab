@@ -3,6 +3,7 @@ import { env } from '../../../../config/env.js';
 import { ApiError } from '../../../../utils/ApiError.js';
 import { PoolingVehicle } from '../../admin/models/PoolingVehicle.js';
 import { resolveDemoOtpForPhone } from '../../services/demoLoginService.js';
+import { announceAdminRequest } from '../../services/dispatchService.js';
 import { sendOtpSms } from '../../services/smsService.js';
 import { signAccessToken } from './authService.js';
 import { PoolingDriverOnboardingSession } from '../models/PoolingDriverOnboardingSession.js';
@@ -347,6 +348,8 @@ export const completePoolingDriverOnboarding = async ({ registrationId, phone })
   session.status = 'submitted';
   await session.save();
   await PoolingDriverOnboardingSession.deleteOne({ _id: session._id });
+
+  announceAdminRequest('New pooling driver registration', '/admin/pooling/pending-drivers');
 
   return {
     message: 'Pooling onboarding submitted successfully',

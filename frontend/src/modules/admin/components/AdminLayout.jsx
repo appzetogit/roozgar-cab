@@ -29,7 +29,7 @@ import {
   Zap,
 } from 'lucide-react';
 import AssignDriverModal from '../pages/operations/AssignDriverModal';
-import { isBookingSoundOn, playBookingAlert, setBookingSoundOn, unlockBookingSound } from '../utils/bookingAlert';
+import { isBookingSoundOn, isBookingSoundReady, playBookingAlert, RING_FOR_MS, setBookingSoundOn, startRinging, stopRinging, unlockBookingSound } from '../utils/bookingAlert';
 
 const ADMIN_MODE = 'admin';
 const OWNER_MODE = 'owner';
@@ -1160,6 +1160,7 @@ const AdminLayout = () => {
     // undefined is in trouble!") - now a toast that stays until dismissed,
     // naming both people, with a way into the Safety Center.
     socketService.on('new_sos', (data = {}) => {
+      startRinging(`sos-${data.id}`, 5 * 60 * 1000);
       const byDriver = data.triggeredBy === 'driver' || data.sourceApp === 'driver';
       const rider = data.rider || {};
       const driver = data.driver || {};
@@ -1175,7 +1176,7 @@ const AdminLayout = () => {
             <button
               type="button"
               className="mt-1.5 text-[11px] font-bold text-white bg-red-600 rounded px-2 py-1"
-              onClick={() => { toast.dismiss(t.id); navigate('/admin/safety'); }}
+              onClick={() => { stopRinging(`sos-${data.id}`); toast.dismiss(t.id); navigate('/admin/safety'); }}
             >
               Open Safety Center
             </button>
@@ -1185,14 +1186,43 @@ const AdminLayout = () => {
       );
     });
 
-    socketService.on('new_driver_registration', (data) => {
-      console.log('New driver registration:', data);
+    const handleSosUpdated = (data = {}) => {
+      if (data.status === 'resolved') stopRinging(`sos-${data.id}`);
+    };
+    socketService.on('safety:alert:updated', handleSosUpdated);
+
+    // Every other request that waits for the admin (withdrawal, ticket, registration, enquiry...): one chime and a card.
+    socketService.on('new_request', (data = {}) => {
+      playBookingAlert();
+      toast(
+        (t) => (
+          <div className="flex items-center gap-3 text-[13px] font-bold text-gray-900">
+            <span>{data.label}</span>
+            <button
+              type="button"
+              className="rounded bg-black px-2.5 py-1 text-[11px] font-bold text-white"
+              onClick={() => { toast.dismiss(t.id); navigate(data.path); }}
+            >
+              Open
+            </button>
+          </div>
+        ),
+        { duration: 10000, id: `request-${data.path}`, className: 'rounded-2xl shadow-xl border border-sky-50 bg-white' },
+      );
     });
 
-    // Every new booking (city, airport, outstation, rental, parcel; not a share ride): a chime, a card with what was booked and
-    // a way to give it to a driver at once. The lists open on this page refresh themselves.
+    // A driver took the booking or it was cancelled, here or anywhere else.
+    socketService.on('booking_closed', ({ rideId } = {}) => {
+      stopRinging(rideId);
+      toast.dismiss(`booking-${rideId}`);
+      window.dispatchEvent(new CustomEvent('admin:bookings-changed'));
+    });
+
+    // Every new booking (city, airport, outstation, rental, parcel, website, share ride, pooling): it rings until someone takes
+    // it, with a card of what was booked and a way to give it to a driver at once. The lists open on this page refresh themselves.
     socketService.on('new_booking', (data = {}) => {
-      playBookingAlert();
+      if (data.open) startRinging(data.rideId);
+      else playBookingAlert();
       window.dispatchEvent(new CustomEvent('admin:bookings-changed'));
       const isParcel = String(data.type || '').toLowerCase() === 'parcel';
       const label = data.kindLabel || (isParcel ? 'Parcel delivery' : 'Ride');
@@ -1206,12 +1236,15 @@ const AdminLayout = () => {
             <p className="mt-0.5 text-gray-500">
               {[data.userName, data.vehicleName, Number(data.fare) > 0 ? `Rs ${Math.round(data.fare)}` : '', data.scheduledAt ? 'Scheduled' : ''].filter(Boolean).join(' · ')}
             </p>
+            {isBookingSoundOn() && !isBookingSoundReady() ? (
+              <p className="mt-1 font-bold text-amber-600">Click anywhere on the page to turn the sound on</p>
+            ) : null}
             <div className="mt-2 flex gap-2">
-              {data.rideId ? (
+              {data.rideId && !data.path ? (
                 <button
                   type="button"
                   className="rounded bg-black px-2.5 py-1 text-[11px] font-bold text-white"
-                  onClick={() => { toast.dismiss(t.id); setAssignTarget({ id: data.rideId, requestId: data.requestId, kindLabel: label }); }}
+                  onClick={() => { stopRinging(data.rideId); toast.dismiss(t.id); setAssignTarget({ id: data.rideId, requestId: data.requestId, kindLabel: label }); }}
                 >
                   Assign driver
                 </button>
@@ -1219,14 +1252,23 @@ const AdminLayout = () => {
               <button
                 type="button"
                 className="rounded border border-gray-200 px-2.5 py-1 text-[11px] font-bold text-gray-700"
-                onClick={() => { toast.dismiss(t.id); navigate(isParcel ? '/admin/deliveries' : '/admin/ongoing'); }}
+                onClick={() => { stopRinging(data.rideId); toast.dismiss(t.id); navigate(data.path || (isParcel ? '/admin/deliveries' : '/admin/ongoing')); }}
               >
                 View
               </button>
+              {data.open ? (
+                <button
+                  type="button"
+                  className="rounded border border-gray-200 px-2.5 py-1 text-[11px] font-bold text-gray-700"
+                  onClick={() => stopRinging()}
+                >
+                  Stop sound
+                </button>
+              ) : null}
             </div>
           </div>
         ),
-        { duration: 15000, id: `booking-${data.rideId || Date.now()}`, className: 'rounded-2xl shadow-xl border border-sky-50 bg-white' },
+        { duration: data.open ? RING_FOR_MS : 15000, id: `booking-${data.rideId || Date.now()}`, className: 'rounded-2xl shadow-xl border border-sky-50 bg-white' },
       );
     });
 
@@ -1238,6 +1280,8 @@ const AdminLayout = () => {
       if (!messageBody || senderRole === 'admin' || receiverRole !== 'admin') {
         return;
       }
+
+      playBookingAlert();
 
       if (isAdminChatRoute) {
         if (payload.conversationKey) {
@@ -1284,7 +1328,9 @@ const AdminLayout = () => {
 
     return () => {
       socketService.off('new_sos');
-      socketService.off('new_driver_registration');
+      socketService.off('safety:alert:updated', handleSosUpdated);
+      socketService.off('new_request');
+      socketService.off('booking_closed');
       socketService.off('new_booking');
       socketService.off('chat:message', handleSupportChatNotification);
     };
@@ -1293,11 +1339,13 @@ const AdminLayout = () => {
   // Browsers allow sound only after a click or key press on the page: unlock it on the first one.
   useEffect(() => {
     const unlock = () => unlockBookingSound();
+    unlock(); // enough on its own where the browser already trusts this site
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
     return () => {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
+      stopRinging();
     };
   }, []);
 
@@ -1306,7 +1354,7 @@ const AdminLayout = () => {
     setBookingSoundOn(next);
     setSoundOn(next);
     unlockBookingSound();
-    if (next) playBookingAlert(); // a test chime, so the admin hears what a booking sounds like
+    if (next) playBookingAlert({ now: true }); // a test chime, so the admin hears what a booking sounds like
   };
 
   const handleLogout = () => {

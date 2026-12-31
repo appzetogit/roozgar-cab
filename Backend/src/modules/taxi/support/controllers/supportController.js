@@ -3,6 +3,7 @@ import { Admin } from '../../admin/models/Admin.js';
 import { Owner } from '../../admin/models/Owner.js';
 import { Driver } from '../../driver/models/Driver.js';
 import { User } from '../../user/models/User.js';
+import { announceAdminRequest } from '../../services/dispatchService.js';
 import {
   SUPPORT_TICKET_STATUS,
   SupportTicket,
@@ -213,6 +214,8 @@ export const createSupportTicket = async (req, res) => {
     lastMessageAt: new Date(),
   });
 
+  announceAdminRequest('New support ticket', '/admin/support/tickets');
+
   res.status(201).json({
     success: true,
     data: serializeTicket(ticket),
@@ -314,6 +317,7 @@ export const replyMySupportTicket = async (req, res) => {
   }
   ticket.lastMessageAt = new Date();
   await ticket.save();
+  announceAdminRequest('Reply on a support ticket', '/admin/support/tickets');
 
   res.json({
     success: true,

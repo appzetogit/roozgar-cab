@@ -24,6 +24,7 @@ import {
 } from './loginOtpService.js';
 import { findZoneByPickup } from './locationService.js';
 import { resolveDemoOtpForPhone } from '../../services/demoLoginService.js';
+import { announceAdminRequest } from '../../services/dispatchService.js';
 import { sendOtpSms } from '../../services/smsService.js';
 import {
   verifyDrivingLicenseWithRecharge,
@@ -1287,6 +1288,8 @@ export const completeDriverOnboarding = async ({ registrationId, phone, document
     await session.save();
     await DriverRegistrationSession.deleteOne({ _id: session._id });
 
+    announceAdminRequest('New owner registration', '/admin/owners/pending');
+
     return {
       message: 'Owner registration completed successfully',
       owner: {
@@ -1394,6 +1397,8 @@ export const completeDriverOnboarding = async ({ registrationId, phone, document
   session.completedAt = submittedAt;
   await session.save();
   await DriverRegistrationSession.deleteOne({ _id: session._id });
+
+  announceAdminRequest('New driver registration', '/admin/drivers/pending');
 
   return {
     message: 'Driver registration completed successfully',

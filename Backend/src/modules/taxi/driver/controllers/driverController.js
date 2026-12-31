@@ -53,7 +53,7 @@ import {
   hashPassword,
   signAccessToken,
 } from "../services/authService.js";
-import { cancelScheduledRideByDriver, emitToDriver, notifyRideAccepted } from "../../services/dispatchService.js";
+import { announceAdminRequest, cancelScheduledRideByDriver, emitToDriver, notifyRideAccepted } from "../../services/dispatchService.js";
 import { acceptRideAssignment, activateScheduledRideByDriver, serializeRideRealtime } from "../../services/rideService.js";
 import { notifyLateAvailableDriver } from "../../services/dispatchService.js";
 import { driverTakesRentals, serializeRideRental } from "../../services/rentalPackageService.js";
@@ -2691,6 +2691,7 @@ export const requestDriverAccountDeletion = async (req, res) => {
   };
 
   await driver.save();
+  announceAdminRequest('Driver account delete request', '/admin/drivers/delete-requests');
 
   res.status(201).json({
     success: true,
@@ -3113,6 +3114,8 @@ export const createDriverWithdrawalRequest = async (req, res) => {
     bank_details_snapshot: serializeDriverBankDetails(driver.bankDetails || {}),
     status: 'pending',
   });
+
+  announceAdminRequest('Driver withdrawal request', '/admin/drivers/wallet/withdrawals');
 
   res.status(201).json({
     success: true,
@@ -5066,6 +5069,8 @@ export const createOwnerPoolingVehicle = async (req, res) => {
     serviceTaxPercentage: 0,
   });
 
+  announceAdminRequest('New pooling vehicle', '/admin/pooling/vehicles');
+
   res.status(201).json({
     success: true,
     data: vehicle,
@@ -5285,6 +5290,8 @@ export const createOwnerFleetDriver = async (req, res) => {
     zoneId: zone?._id || null,
     location: toPoint(coordinates, "location"),
   });
+
+  announceAdminRequest('New fleet driver request', '/admin/fleet/blocked');
 
   res.status(201).json({
     success: true,

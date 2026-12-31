@@ -4,6 +4,7 @@ import { Env, StandardCheckoutClient, StandardCheckoutPayRequest, PrefillUserLog
 import { ApiError } from '../../../../utils/ApiError.js';
 import { asyncHandler } from '../../../../utils/asyncHandler.js';
 import { User } from '../models/User.js';
+import { announceAdminRequest } from '../../services/dispatchService.js';
 import { createWebsiteBookingRequest } from '../services/websiteBookingService.js';
 import { UserWallet } from '../models/UserWallet.js';
 import { AdminBusinessSetting } from '../../admin/models/AdminBusinessSetting.js';
@@ -1176,6 +1177,7 @@ export const requestAccountDeletion = async (req, res) => {
   };
 
   await user.save();
+  announceAdminRequest('User account delete request', '/admin/users/delete-requests');
 
   res.status(201).json({
     success: true,

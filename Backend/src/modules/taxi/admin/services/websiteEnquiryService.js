@@ -1,5 +1,6 @@
 import { WebsiteEnquiry } from '../models/WebsiteEnquiry.js';
 import { ApiError } from '../../../../utils/ApiError.js';
+import { announceAdminRequest } from '../../services/dispatchService.js';
 
 /**
  * Leads from the public marketing forms.
@@ -53,6 +54,7 @@ export const createWebsiteEnquiry = async (payload = {}) => {
     message: clean(payload.message, 4000),
     details,
   });
+  announceAdminRequest('New website enquiry', '/admin/settings/cms/enquiries');
 
   return {
     referenceId: `ENQ_${String(enquiry._id).slice(-8).toUpperCase()}`,
