@@ -23,6 +23,7 @@ import {
   startDriverLoginOtp,
 } from './loginOtpService.js';
 import { findZoneByPickup } from './locationService.js';
+import { resolveDemoOtpForPhone } from '../../services/demoLoginService.js';
 import { sendOtpSms } from '../../services/smsService.js';
 import {
   verifyDrivingLicenseWithRecharge,
@@ -376,6 +377,12 @@ const resolveDriverOnboardingOtpForPhone = (phone) => {
       otp: staticOtpConfig.otp,
       isStatic: true,
     };
+  }
+
+  // DEMO_LOGIN_PHONES numbers keep their fixed OTP while registering, same as at login.
+  const demoOtp = resolveDemoOtpForPhone(normalizedPhone);
+  if (demoOtp) {
+    return { otp: demoOtp, isStatic: true };
   }
 
   return {

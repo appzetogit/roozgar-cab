@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { env } from '../../../../config/env.js';
 import { ApiError } from '../../../../utils/ApiError.js';
 import { PoolingVehicle } from '../../admin/models/PoolingVehicle.js';
+import { resolveDemoOtpForPhone } from '../../services/demoLoginService.js';
 import { sendOtpSms } from '../../services/smsService.js';
 import { signAccessToken } from './authService.js';
 import { PoolingDriverOnboardingSession } from '../models/PoolingDriverOnboardingSession.js';
@@ -51,6 +52,12 @@ const resolveDriverLoginOtpForPhone = (phone) => {
 
   if (staticOtpConfig.phone && staticOtpConfig.otp && normalizedPhone === staticOtpConfig.phone) {
     return { otp: staticOtpConfig.otp, isStatic: true };
+  }
+
+  // DEMO_LOGIN_PHONES numbers keep their fixed OTP while registering, same as at login.
+  const demoOtp = resolveDemoOtpForPhone(normalizedPhone);
+  if (demoOtp) {
+    return { otp: demoOtp, isStatic: true };
   }
 
   return { otp: generateOtp(), isStatic: false };

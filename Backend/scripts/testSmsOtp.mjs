@@ -54,5 +54,23 @@ await assert.rejects(() => sendOtpSms({ phone: '12345', otp: '1' }), /valid Indi
 assert.equal(resolveDemoOtpForPhone('1111111111'), '1234');
 assert.equal(resolveDemoOtpForPhone('+91 22222 22222'), '1234');
 assert.equal(resolveDemoOtpForPhone('9876543210'), null, 'every other number gets a real OTP');
+// Driver sign-up (normal and pooling): a listed number gets its fixed OTP and no SMS, any other number a real SMS.
+const { startDriverOnboarding } = await import('../src/modules/taxi/driver/services/onboardingService.js');
+const { startPoolingDriverOnboarding } = await import('../src/modules/taxi/driver/services/poolingOnboardingService.js');
+const { createHash } = await import('node:crypto');
+let saved;
+mongoose.Query.prototype.exec = async function exec() { // no database: nobody is registered, saves are captured
+  return this.op === 'findOneAndUpdate' ? (saved = { ...this.getUpdate(), ...this.getUpdate().$set }) : null;
+};
+reply = '{"ErrorCode":"000","ErrorMessage":"Done","JobId":"78"}';
+env.sms.staticOtpPhone = '';
+for (const start of [startDriverOnboarding, startPoolingDriverOnboarding]) {
+  let count = sent.length;
+  await start({ phone: '2222222222', role: 'driver' });
+  assert.equal(saved.otpHash, createHash('sha256').update('1234').digest('hex'), 'sign-up uses the fixed OTP');
+  assert.equal(sent.length, count, 'and sends no SMS');
+  await start({ phone: '9876543210', role: 'driver' });
+  assert.equal(sent.length, count + 1, 'every other sign-up gets a real SMS');
+}
 console.log('sms otp: all checks passed');
 process.exit(0);
